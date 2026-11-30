@@ -54,6 +54,9 @@ const ANO_ATUAL = new Date().getFullYear();
 // os anos seguintes usam "premiacao_2027", "premiacao_2028"...
 const ANO_PRIMEIRA_TEMPORADA = 2026;
 
+// Temporadas já decididas antes da virada do ano: o card mostra "Campeão" em vez de "Líder".
+const TEMPORADAS_ENCERRADAS = [2026];
+
 // ============================================================================
 // ESTADO EM MEMÓRIA
 // ============================================================================
@@ -413,7 +416,7 @@ function renderCampeao() {
   const box = $("#campeao-box");
   let ano = anoSelecionado;
   if (anoSelecionado === ANO_ATUAL && etapasDoAno(ANO_ATUAL - 1).size > 0) ano = ANO_ATUAL - 1;
-  const encerrada = ano < ANO_ATUAL;
+  const encerrada = ano < ANO_ATUAL || TEMPORADAS_ENCERRADAS.includes(ano);
   const [primeiro] = computeStandings(null, etapasDoAno(ano));
   if (!primeiro) {
     box.classList.add("hidden");
