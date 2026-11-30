@@ -502,3 +502,24 @@ table.ranking tbody tr.jogador-row { cursor: pointer; }
 @media (max-width: 600px) {
   .hero { padding: 0 14px; margin-top: 14px; }
 }
+
+/* Temporadas: seletor, card do campeão e meta do prêmio */
+.select-temporada {
+  background: #2a1011; color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px;
+  font-family: inherit; font-weight: 700; font-size: 0.8rem; padding: 3px 6px; margin-left: 4px; cursor: pointer;
+}
+.campeao-box {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; margin-bottom: 12px;
+  padding: 14px 16px; border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, #f8edd0, #dfcc9c); color: #2a0a0b;
+  border: 2px solid #160505; box-shadow: 0 4px 0 #160505, 0 10px 20px rgba(0, 0, 0, 0.4);
+}
+.campeao-tag { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--brand-deep); }
+.campeao-nome { font-family: "Alfa Slab One", "Sora", serif; font-size: 1.5rem; line-height: 1.2; }
+.campeao-info { font-size: 0.76rem; font-weight: 700; }
+.campeao-info:empty { display: none; }
+.premio-meta { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.premio-meta-texto, .premio-meta-status { font-size: 0.72rem; font-weight: 700; color: var(--gold); }
+.premio-meta-trilho { height: 8px; border-radius: 999px; background: #160505; overflow: hidden; border: 1px solid #6d2428; }
+.premio-meta-barra { height: 100%; width: 0; background: linear-gradient(90deg, #c4161c, #f1e3bb); transition: width 0.5s ease; }
+.proxima-etapa { white-space: pre-line; line-height: 1.6; }

@@ -134,3 +134,12 @@ exigindo o PIN do admin pra escrever).
 
 As cores principais estão como variáveis no topo do `style.css` (bloco
 `:root`), então dá pra mudar o dourado, o fundo etc. mexendo só ali.
+
+## Temporadas
+
+- Cada temporada é o ano da data da etapa e vira sozinha em 1º de janeiro. Nada é apagado;
+  o seletor ao lado de "Temporada" mostra os anos anteriores.
+- Campeão: mais pontos; no empate, mais vitórias, depois 2º e 3º lugares. Convidados não contam.
+- Prêmio: cada ano tem o seu (`config/premiacao` é 2026, depois `config/premiacao_2027`...).
+  O prêmio do ano anterior aparece como meta do ano atual.
+- Calendário no topo do `app.js`: `DATAS_SEM_JOGO` e `ABERTURA_TEMPORADA`. Atualize a cada virada.

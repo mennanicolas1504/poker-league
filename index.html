@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Manrope:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="style.css?v=14" />
+<link rel="stylesheet" href="style.css?v=15" />
 
 <!-- Ícone do app (usado ao adicionar à tela de início no celular) -->
 <link rel="manifest" href="manifest.json" />
@@ -72,7 +72,7 @@
 
   <aside class="panel sidebar">
     <h2>Etapas / Datas</h2>
-    <p class="muted">Temporada <span id="temporada-ano"></span></p>
+    <p class="muted">Temporada <select id="select-temporada" class="select-temporada" aria-label="Escolher temporada"></select></p>
     <p id="proxima-etapa" class="proxima-etapa"></p>
     <div id="lista-etapas" class="etapas-list">
       <p class="empty-hint">Carregando etapas…</p>
@@ -111,13 +111,25 @@
     <p class="muted">Pontos por colocação em cada etapa. Do 6º lugar em diante não pontua.</p>
     <ul class="points-table" id="points-table"></ul>
 
+    <div id="campeao-box" class="campeao-box hidden">
+      <span id="campeao-tag" class="campeao-tag"></span>
+      <span id="campeao-nome" class="campeao-nome"></span>
+      <span id="campeao-info" class="campeao-info"></span>
+      <span id="campeao-premio" class="campeao-info"></span>
+    </div>
+
     <div class="premio-box">
       <div class="premio-head">
-        <span class="premio-tag">🎁 Prêmio atual</span>
+        <span id="premio-tag" class="premio-tag">🎁 Prêmio atual</span>
         <button id="btn-editar-premio" class="btn-icon" title="Editar premiação">✎</button>
       </div>
       <span id="premio-valor" class="premio-valor">R$ 0,00</span>
       <span id="premio-sub" class="premio-sub muted small">carregando…</span>
+      <div id="premio-meta" class="premio-meta hidden">
+        <span id="premio-meta-texto" class="premio-meta-texto"></span>
+        <div class="premio-meta-trilho"><div id="premio-meta-barra" class="premio-meta-barra"></div></div>
+        <span id="premio-meta-status" class="premio-meta-status"></span>
+      </div>
     </div>
 
   </aside>
@@ -234,6 +246,6 @@
 
 <div id="toast" class="toast hidden"></div>
 
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

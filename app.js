@@ -40,20 +40,27 @@ const VALOR_POR_BUYIN = 5;
 const ETAPA_REFERENCIA = new Date(2026, 8, 10); // 10/09/2026
 ETAPA_REFERENCIA.setHours(0, 0, 0, 0);
 const CICLO_DIAS = 14; // joga a cada 2 semanas
+const DATAS_SEM_JOGO = ["2026-12-31"]; // quintas do ciclo em que o grupo não joga
+const ABERTURA_TEMPORADA = "2027-01-14"; // 1ª etapa de 2027
 
 // Valor de buy-in usado só pra estimar o "valor ganho" no perfil do jogador
 // (independe do VALOR_POR_BUYIN da premiação geral, que é outra conta).
 const VALOR_BUYIN_PREMIACAO_DIARIA = 15;
 
-// Ano da temporada mostrado no site. Calculado sozinho a partir da data de
-// hoje, então não precisa trocar nada na virada do ano.
-const TEMPORADA_ANO = new Date().getFullYear();
+// Temporada = ano da data da etapa. Vira sozinha em 1º de janeiro.
+const ANO_ATUAL = new Date().getFullYear();
+
+// Ano em que o site começou a guardar o prêmio: ele usa o documento "premiacao";
+// os anos seguintes usam "premiacao_2027", "premiacao_2028"...
+const ANO_PRIMEIRA_TEMPORADA = 2026;
 
 // ============================================================================
 // ESTADO EM MEMÓRIA
 // ============================================================================
 
-let etapasMap = new Map(); // dateId -> { date, results:[{name,position}], buyins, updatedAt }
+let todasEtapas = new Map(); // dateId -> { date, results:[{name,position}], buyins, updatedAt } (todos os anos)
+let etapasMap = new Map();   // só as etapas da temporada em exibição (ranking, lista, perfis)
+let anoSelecionado = ANO_ATUAL;
 let convidadosSet = new Set(); // nomes marcados como convidado: aparecem no histórico, mas somem do ranking
 let colocacaoAtual = [];   // array de nomes por posição (índice 0 = 1º lugar); "" = posição vazia
 let etapaEmEdicao = null;  // dateId sendo editado, ou null se é etapa nova
@@ -113,6 +120,34 @@ function relativeTime(ts) {
 }
 
 // ============================================================================
+// TEMPORADAS
+// ============================================================================
+
+const anoDaData = (dateId) => Number(dateId.slice(0, 4));
+
+function etapasDoAno(ano) {
+  return new Map(Array.from(todasEtapas).filter(([data]) => anoDaData(data) === ano));
+}
+
+// Anos disponíveis no seletor, mais recente primeiro (o atual sempre aparece).
+function anosComTemporada() {
+  const anos = new Set([ANO_ATUAL]);
+  for (const data of todasEtapas.keys()) {
+    if (anoDaData(data) <= ANO_ATUAL) anos.add(anoDaData(data));
+  }
+  return Array.from(anos).sort((a, b) => b - a);
+}
+
+function refPremiacao(ano) {
+  return doc(db, "config", ano === ANO_PRIMEIRA_TEMPORADA ? "premiacao" : `premiacao_${ano}`);
+}
+
+async function lerPremiacao(ano) {
+  const snap = await getDoc(refPremiacao(ano));
+  return snap.exists() ? snap.data().valor || 0 : 0;
+}
+
+// ============================================================================
 // TABELA DE PONTUAÇÃO (painel lateral)
 // ============================================================================
 
@@ -131,16 +166,19 @@ function renderPointsTable() {
 // CLASSIFICAÇÃO GERAL
 // ============================================================================
 
-function computeStandings(ignorarData = null) {
-  const totals = new Map(); // name -> { points, etapas }
-  for (const [data, etapa] of etapasMap.entries()) {
+function computeStandings(ignorarData = null, mapa = etapasMap) {
+  const totals = new Map(); // name -> { points, etapas, vitorias, segundos, terceiros }
+  for (const [data, etapa] of mapa.entries()) {
     if (data === ignorarData) continue;
     const jaContou = new Set();
     for (const r of etapa.results) {
       if (convidadosSet.has(r.name)) continue; // convidados aparecem no histórico, não no ranking
       const nome = r.name;
-      const atual = totals.get(nome) || { points: 0, etapas: 0 };
+      const atual = totals.get(nome) || { points: 0, etapas: 0, vitorias: 0, segundos: 0, terceiros: 0 };
       atual.points += pointsForPosition(r.position);
+      if (r.position === 1) atual.vitorias += 1;
+      else if (r.position === 2) atual.segundos += 1;
+      else if (r.position === 3) atual.terceiros += 1;
       if (!jaContou.has(nome)) {
         atual.etapas += 1;
         jaContou.add(nome);
@@ -150,7 +188,14 @@ function computeStandings(ignorarData = null) {
   }
   return Array.from(totals.entries())
     .map(([name, v]) => ({ name, ...v }))
-    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, "pt-BR"));
+    .sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.vitorias - a.vitorias ||
+        b.segundos - a.segundos ||
+        b.terceiros - a.terceiros ||
+        a.name.localeCompare(b.name, "pt-BR")
+    );
 }
 
 // Jogador que mais pontuou nas últimas N etapas (N=3, ou menos se a temporada for curta).
@@ -303,6 +348,9 @@ function calcularProximaEtapa() {
   const ciclos = Math.ceil(diffDias / CICLO_DIAS);
   const proxima = new Date(ETAPA_REFERENCIA);
   proxima.setDate(ETAPA_REFERENCIA.getDate() + ciclos * CICLO_DIAS);
+  while (DATAS_SEM_JOGO.includes(proxima.toLocaleDateString("en-CA"))) {
+    proxima.setDate(proxima.getDate() + CICLO_DIAS);
+  }
   return proxima;
 }
 
@@ -319,7 +367,12 @@ function renderProximaEtapa() {
   if (diffDias === 0) quando = "hoje";
   else if (diffDias === 1) quando = "amanhã";
   else quando = `em ${diffDias} dias`;
-  el.textContent = `🗓️ Próxima etapa: ${quando} (${dd}/${mm})`;
+  let texto = `🗓️ Próxima etapa: ${quando} (${dd}/${mm})`;
+  const [anoAbertura, mesAbertura, diaAbertura] = ABERTURA_TEMPORADA.split("-");
+  const dataProxima = proxima.toLocaleDateString("en-CA");
+  if (dataProxima === ABERTURA_TEMPORADA) texto += `\n🏁 1ª etapa de ${anoAbertura}`;
+  else if (dataProxima < ABERTURA_TEMPORADA) texto += `\n🏁 1ª etapa de ${anoAbertura}: ${diaAbertura}/${mesAbertura}`;
+  el.textContent = texto;
 }
 
 // ============================================================================
@@ -328,7 +381,7 @@ function renderProximaEtapa() {
 
 function coletarNomesConhecidos() {
   const nomes = new Set();
-  for (const etapa of etapasMap.values()) {
+  for (const etapa of todasEtapas.values()) {
     for (const r of etapa.results) nomes.add(r.name);
   }
   return nomes;
@@ -343,19 +396,65 @@ function renderSubtitle() {
   if (!el) return;
   const total = etapasMap.size;
   if (total === 0) {
-    el.textContent = `Temporada ${TEMPORADA_ANO} • nenhuma etapa lançada ainda`;
+    el.textContent = `Temporada ${anoSelecionado} • nenhuma etapa lançada ainda`;
     return;
   }
   const ultimaData = Array.from(etapasMap.keys()).sort().pop();
   const [, mm, dd] = ultimaData.split("-");
-  el.textContent = `Temporada ${TEMPORADA_ANO} • ${total} etapa${total === 1 ? "" : "s"} • Última atualização ${dd}/${mm}`;
+  el.textContent = `Temporada ${anoSelecionado} • ${total} etapa${total === 1 ? "" : "s"} • Última atualização ${dd}/${mm}`;
 }
 
 // ============================================================================
 // RENDER GERAL (chamado a cada snapshot do Firestore)
 // ============================================================================
 
+// Card do campeão: o do ano anterior; se ainda não existe ano anterior, mostra o líder.
+function renderCampeao() {
+  const box = $("#campeao-box");
+  let ano = anoSelecionado;
+  if (anoSelecionado === ANO_ATUAL && etapasDoAno(ANO_ATUAL - 1).size > 0) ano = ANO_ATUAL - 1;
+  const encerrada = ano < ANO_ATUAL;
+  const [primeiro] = computeStandings(null, etapasDoAno(ano));
+  if (!primeiro) {
+    box.classList.add("hidden");
+    return;
+  }
+  $("#campeao-tag").textContent = encerrada ? `🏆 Campeão ${ano}` : `👑 Líder de ${ano}`;
+  $("#campeao-nome").textContent = primeiro.name;
+  $("#campeao-info").textContent =
+    `${primeiro.points} pts • ${primeiro.vitorias} vitória${primeiro.vitorias === 1 ? "" : "s"}`;
+  const premioEl = $("#campeao-premio");
+  premioEl.textContent = "";
+  if (encerrada) {
+    lerPremiacao(ano).then((valor) => {
+      if (valor > 0) premioEl.textContent = `Prêmio ${ano}: ${formatMoneyBRL(valor)}`;
+    });
+  }
+  box.classList.remove("hidden");
+}
+
+function renderSeletorTemporada() {
+  const select = $("#select-temporada");
+  select.innerHTML = anosComTemporada()
+    .map((ano) => `<option value="${ano}">${ano}</option>`)
+    .join("");
+  select.value = String(anoSelecionado);
+}
+
+function aplicarTemporada() {
+  etapasMap = etapasDoAno(anoSelecionado);
+  renderSeletorTemporada();
+  renderTudo();
+  carregarPremiacao();
+}
+
+$("#select-temporada").addEventListener("change", (e) => {
+  anoSelecionado = Number(e.target.value);
+  aplicarTemporada();
+});
+
 function renderTudo() {
+  renderCampeao();
   renderRanking();
   renderEtapasList();
   renderBadge();
@@ -388,7 +487,7 @@ async function toggleConvidado(nome) {
 // ============================================================================
 
 function abrirVisualizacaoEtapa(dateId) {
-  const etapa = etapasMap.get(dateId);
+  const etapa = todasEtapas.get(dateId);
   if (!etapa) return;
   etapaVisualizando = dateId;
 
@@ -577,7 +676,7 @@ function abrirLancamento({ dateId = null, prefill = null, buyins = 0 } = {}) {
   nomesConfirmadosNaSessao = new Set();
 
   $("#lancar-eyebrow").textContent = dateId ? "Editar etapa" : "Nova etapa";
-  $("#input-data-etapa").value = dateId || new Date().toISOString().slice(0, 10);
+  $("#input-data-etapa").value = dateId || new Date().toLocaleDateString("en-CA");
   $("#input-buyins").value = buyins ? String(buyins) : "";
   $("#lancar-erro").classList.add("hidden");
   renderColocacaoLista();
@@ -588,8 +687,8 @@ $("#input-data-etapa").addEventListener("change", () => {
   const val = $("#input-data-etapa").value;
   const listaVazia = colocacaoAtual.every((n) => !n);
   // Se já existe uma etapa nessa data e a lista ainda está vazia, oferece carregar.
-  if (val && etapasMap.has(val) && listaVazia) {
-    const etapa = etapasMap.get(val);
+  if (val && todasEtapas.has(val) && listaVazia) {
+    const etapa = todasEtapas.get(val);
     const confirmar = confirm(`Já existe uma etapa em ${formatDateBR(val)}. Carregar os jogadores já lançados para editar?`);
     if (confirmar) {
       etapaEmEdicao = val;
@@ -604,7 +703,7 @@ $("#input-data-etapa").addEventListener("change", () => {
       renderColocacaoLista();
     }
   } else {
-    etapaEmEdicao = etapasMap.has(val) ? val : null;
+    etapaEmEdicao = todasEtapas.has(val) ? val : null;
   }
 });
 
@@ -688,9 +787,9 @@ $("#lista-colocacao").addEventListener("click", (e) => {
 });
 
 // Soma (ou subtrai) delta*VALOR_POR_BUYIN na premiação guardada no Firestore.
-async function ajustarPremiacaoPorBuyins(delta) {
+async function ajustarPremiacaoPorBuyins(delta, ano) {
   if (!delta) return;
-  const ref = doc(db, "config", "premiacao");
+  const ref = refPremiacao(ano);
   const snap = await getDoc(ref);
   const atual = snap.exists() ? snap.data().valor || 0 : 0;
   const novo = Math.max(0, atual + delta * VALOR_POR_BUYIN);
@@ -725,7 +824,7 @@ $("#btn-salvar-etapa").addEventListener("click", async () => {
   }
 
   const results = nomesPreenchidos.map((name, i) => ({ name, position: i + 1 }));
-  const buyinsAntigos = etapaEmEdicao ? (etapasMap.get(etapaEmEdicao)?.buyins || 0) : 0;
+  const buyinsAntigos = etapaEmEdicao ? (todasEtapas.get(etapaEmEdicao)?.buyins || 0) : 0;
 
   try {
     await authReady;
@@ -738,7 +837,7 @@ $("#btn-salvar-etapa").addEventListener("click", async () => {
     showToast(`Etapa de ${formatDateBR(dateId)} salva!`);
     fecharModal("modal-lancar");
     try {
-      await ajustarPremiacaoPorBuyins(buyins - buyinsAntigos);
+      await ajustarPremiacaoPorBuyins(buyins - buyinsAntigos, anoDaData(dateId));
     } catch (err) {
       console.error(err);
       showToast("Etapa salva, mas não deu para atualizar a premiação automaticamente.");
@@ -756,7 +855,7 @@ $("#btn-salvar-etapa").addEventListener("click", async () => {
 
 $("#btn-editar-etapa").addEventListener("click", () => {
   if (!verificarAdmin()) return;
-  const etapa = etapasMap.get(etapaVisualizando);
+  const etapa = todasEtapas.get(etapaVisualizando);
   fecharModal("modal-etapa");
   abrirLancamento({ dateId: etapa.date, prefill: etapa.results, buyins: etapa.buyins || 0 });
 });
@@ -766,7 +865,7 @@ $("#btn-excluir-etapa").addEventListener("click", async () => {
   if (!verificarAdmin()) return;
   const ok = confirm(`Excluir a etapa de ${formatDateBR(etapaVisualizando)}? Essa ação não pode ser desfeita.`);
   if (!ok) return;
-  const etapa = etapasMap.get(etapaVisualizando);
+  const etapa = todasEtapas.get(etapaVisualizando);
   try {
     await authReady;
     await deleteDoc(doc(db, "etapas", etapaVisualizando));
@@ -774,7 +873,7 @@ $("#btn-excluir-etapa").addEventListener("click", async () => {
     fecharModal("modal-etapa");
     if (etapa?.buyins) {
       try {
-        await ajustarPremiacaoPorBuyins(-etapa.buyins);
+        await ajustarPremiacaoPorBuyins(-etapa.buyins, anoDaData(etapa.date));
       } catch (err) {
         console.error(err);
         showToast("Etapa excluída, mas não deu para ajustar a premiação automaticamente.");
@@ -791,9 +890,30 @@ $("#btn-excluir-etapa").addEventListener("click", async () => {
 // ============================================================================
 
 async function carregarPremiacao() {
-  const snap = await getDoc(doc(db, "config", "premiacao"));
-  const valor = snap.exists() ? snap.data().valor : 0;
+  const ano = anoSelecionado;
+  const [valor, meta] = await Promise.all([
+    lerPremiacao(ano),
+    ano > ANO_PRIMEIRA_TEMPORADA ? lerPremiacao(ano - 1) : Promise.resolve(0),
+  ]);
+  if (ano !== anoSelecionado) return; // trocou de temporada enquanto carregava
+  $("#premio-tag").textContent = ano === ANO_ATUAL ? "🎁 Prêmio atual" : `🎁 Prêmio ${ano}`;
   $("#premio-valor").textContent = formatMoneyBRL(valor);
+  renderMeta(valor, meta, ano);
+}
+
+// Meta da temporada = prêmio final da temporada anterior.
+function renderMeta(valor, meta, ano) {
+  const box = $("#premio-meta");
+  if (!meta) {
+    box.classList.add("hidden");
+    return;
+  }
+  const pct = Math.round((valor / meta) * 100);
+  $("#premio-meta-texto").textContent = `Meta: ${formatMoneyBRL(meta)} (prêmio de ${ano - 1})`;
+  $("#premio-meta-barra").style.width = `${Math.min(100, pct)}%`;
+  $("#premio-meta-status").textContent =
+    valor >= meta ? `🎉 Meta batida! ${pct}%` : `${pct}% • faltam ${formatMoneyBRL(meta - valor)}`;
+  box.classList.remove("hidden");
 }
 
 function renderPremioSub() {
@@ -818,8 +938,8 @@ $("#btn-editar-premio").addEventListener("click", async () => {
   }
   try {
     await authReady;
-    await setDoc(doc(db, "config", "premiacao"), { valor });
-    showToast("Premiação atualizada!");
+    await setDoc(refPremiacao(anoSelecionado), { valor });
+    showToast(`Premiação de ${anoSelecionado} atualizada!`);
     carregarPremiacao();
   } catch (err) {
     console.error(err);
@@ -876,18 +996,18 @@ $("#btn-nova-etapa").addEventListener("click", () => {
 // ============================================================================
 
 renderPointsTable();
+renderSeletorTemporada();
 carregarPremiacao();
 renderProximaEtapa();
-if ($("#temporada-ano")) $("#temporada-ano").textContent = TEMPORADA_ANO;
 
 onSnapshot(
   collection(db, "etapas"),
   (snapshot) => {
-    etapasMap = new Map();
+    todasEtapas = new Map();
     snapshot.forEach((docSnap) => {
-      etapasMap.set(docSnap.id, docSnap.data());
+      todasEtapas.set(docSnap.id, docSnap.data());
     });
-    renderTudo();
+    aplicarTemporada();
   },
   (err) => {
     console.error(err);
