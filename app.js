@@ -40,7 +40,7 @@ const VALOR_POR_BUYIN = 5;
 const ETAPA_REFERENCIA = new Date(2026, 8, 10); // 10/09/2026
 ETAPA_REFERENCIA.setHours(0, 0, 0, 0);
 const CICLO_DIAS = 14; // joga a cada 2 semanas
-const DATAS_SEM_JOGO = ["2026-12-31"]; // quintas do ciclo em que o grupo não joga
+const DATAS_SEM_JOGO = ["2026-12-03", "2026-12-17", "2026-12-31"]; // quintas do ciclo em que o grupo não joga
 const ABERTURA_TEMPORADA = "2027-01-14"; // 1ª etapa de 2027
 
 // Valor de buy-in usado só pra estimar o "valor ganho" no perfil do jogador
